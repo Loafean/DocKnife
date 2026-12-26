@@ -1,0 +1,220 @@
+# Builds the native Python packages DocKnife's engine needs for Android
+# (Pillow, pikepdf, PyMuPDF), and runs the engine tests on an Android emulator.
+# PyPI has no Android wheels for these three; pypdfium2 and numpy do have them.
+name: Android wheels
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "android/wheels/**"
+      - ".github/workflows/android-wheels.yml"
+      - "tests/**"
+      - "docknife/**"
+
+concurrency:
+  group: android-wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CIBUILDWHEEL: cibuildwheel==4.4.0
+  PILLOW_VERSION: "13.0.0"
+  PIKEPDF_VERSION: "10.18.5"
+  PYMUPDF_VERSION: "1.28.2"
+  PYPDFIUM2_VERSION: "5.15.2"
+
+jobs:
+  pillow:
+    name: pillow ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64_v8a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Rebuild only when this package's recipe or version changes.
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: wheelhouse
+          key: wheels-pillow-${{ matrix.arch }}-${{ env.PILLOW_VERSION }}-${{ hashFiles('android/wheels/build-native-deps.sh', 'android/wheels/pillow.toml') }}
+      - name: Fetch source
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: source
+        run: |
+          dir=$(python android/wheels/fetch-sdist.py pillow $PILLOW_VERSION /tmp/sdist)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: >
+          pipx run ${{ env.CIBUILDWHEEL }} ${{ steps.source.outputs.dir }}
+          --platform android --archs ${{ matrix.arch }}
+          --config-file android/wheels/pillow.toml
+          --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-pillow-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+
+  pypdfium2:
+    # PyPI has Android wheels for phones only; this one is for the emulator.
+    name: pypdfium2 ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Rebuild only when this package's recipe or version changes.
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: wheelhouse
+          key: wheels-pypdfium2-${{ matrix.arch }}-${{ env.PYPDFIUM2_VERSION }}-${{ hashFiles('android/wheels/pypdfium2.toml') }}
+      - name: Fetch source
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: source
+        run: |
+          dir=$(python android/wheels/fetch-sdist.py pypdfium2 $PYPDFIUM2_VERSION /tmp/sdist)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: >
+          pipx run ${{ env.CIBUILDWHEEL }} ${{ steps.source.outputs.dir }}
+          --platform android --archs ${{ matrix.arch }}
+          --config-file android/wheels/pypdfium2.toml
+          --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-pypdfium2-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+
+  pikepdf:
+    name: pikepdf ${{ matrix.arch }}
+    needs: pillow
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64_v8a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-pillow-${{ matrix.arch }}
+          path: /tmp/dk-wheels
+          merge-multiple: true
+      # Rebuild only when this package's recipe or version changes.
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: wheelhouse
+          key: wheels-pikepdf-${{ matrix.arch }}-${{ env.PILLOW_VERSION }}-${{ env.PIKEPDF_VERSION }}-${{ hashFiles('android/wheels/build-native-deps.sh', 'android/wheels/pikepdf.toml') }}
+      - name: Fetch source
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: source
+        run: |
+          dir=$(python android/wheels/fetch-sdist.py pikepdf $PIKEPDF_VERSION /tmp/sdist)
+          # lxml is only imported for XMP metadata editing, which DocKnife
+          # doesn't use, and has no Android build: drop the requirement.
+          sed -i 's/"lxml>=4.8", //' "$dir/pyproject.toml"
+          grep -q lxml "$dir/pyproject.toml" && grep -n lxml "$dir/pyproject.toml" | head -3 || true
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: >
+          pipx run ${{ env.CIBUILDWHEEL }} ${{ steps.source.outputs.dir }}
+          --platform android --archs ${{ matrix.arch }}
+          --config-file android/wheels/pikepdf.toml
+          --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-pikepdf-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+
+  pymupdf:
+    name: pymupdf ${{ matrix.arch }} + engine tests
+    needs: [pikepdf, pypdfium2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LD_EMULATION: ${{ matrix.arch == 'x86_64' && 'elf_x86_64' || 'aarch64linux' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64_v8a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # PyMuPDF's build runs shell commands. Under cibuildwheel's simulated
+      # Android Python, subprocess looks for the shell at Android's path.
+      - name: Give the build machine an Android shell path
+        run: sudo mkdir -p /system/bin && sudo ln -sf /bin/sh /system/bin/sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*-${{ matrix.arch }}
+          path: /tmp/dk-wheels
+          merge-multiple: true
+      - name: Fetch source
+        id: source
+        run: |
+          dir=$(python android/wheels/fetch-sdist.py pymupdf $PYMUPDF_VERSION /tmp/sdist)
+          # MuPDF embeds its fonts with `ld -r -b binary`. The NDK's linker
+          # needs the target named for that; MuPDF's Makefile doesn't say it.
+          mkdir -p /tmp/mupdf
+          curl -fsSL --retry 5 "https://mupdf.com/downloads/archive/mupdf-$PYMUPDF_VERSION-source.tar.gz" | tar xz -C /tmp/mupdf
+          cd /tmp/mupdf/mupdf-$PYMUPDF_VERSION-source
+          grep -n -- "-b binary" Makefile Makerules || true
+          sed -i 's/ -r -b binary/ -r -m $(LD_EMULATION) -b binary/' Makefile Makerules
+          grep -n -- "-b binary" Makefile Makerules
+          # The binding generator only sets up libclang's system headers
+          # on Linux; cibuildwheel's build Python reports Android.
+          sed -i "s/self.linux = self.os_name == 'Linux'/self.linux = self.os_name in ('Linux', 'Android')/" scripts/wrap/state.py
+          grep -n "self.linux = " scripts/wrap/state.py
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        run: >
+          pipx run ${{ env.CIBUILDWHEEL }} ${{ steps.source.outputs.dir }}
+          --platform android --archs ${{ matrix.arch }}
+          --config-file android/wheels/pymupdf.toml
+          --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-pymupdf-${{ matrix.arch }}
+          path: wheelhouse/*.whl

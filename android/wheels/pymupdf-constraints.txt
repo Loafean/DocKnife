@@ -1,0 +1,3 @@
+# Build-time pin for PyMuPDF on Android. With SWIG 4.5 the generated
+# director code calls PyString_FromString, which Python 3 lacks.
+swig==4.4.1

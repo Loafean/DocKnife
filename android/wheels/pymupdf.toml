@@ -1,0 +1,22 @@
+# cibuildwheel settings for building PyMuPDF (MuPDF with Tesseract) for
+# Android. The test step runs DocKnife's own engine tests on the emulator,
+# with the Pillow and pikepdf wheels built earlier in the same workflow.
+[tool.cibuildwheel]
+build = "cp313-*"
+build-frontend = "build"
+build-verbosity = 1
+before-build = "bash android/wheels/pymupdf-before-build.sh"
+# MuPDF's shared libraries are only in its build folder; let auditwheel find them.
+repair-wheel-command = "auditwheel repair --ldpaths \"{ldpaths}:$(echo /tmp/mupdf/mupdf-*-source/build/*-release | tr ' ' :)\" -w {dest_dir} {wheel}"
+environment = { PIP_FIND_LINKS = "/tmp/dk-wheels", PYMUPDF_SETUP_MUPDF_BUILD = "/tmp/mupdf/mupdf-1.28.2-source", LD_EMULATION = "$LD_EMULATION", XLIBS = "-llog", PIP_CONSTRAINT = "$PWD/android/wheels/pymupdf-constraints.txt" }
+test-requires = [
+  "pytest",
+  "numpy==2.6.0rc1",
+  "reportlab",
+  "pypdfium2>=5",
+  "platformdirs>=4",
+  "pikepdf",
+  "pillow",
+]
+test-sources = ["tests", "docknife", "android/wheels/android_smoke.py"]
+test-command = "python -m pytest -p no:cacheprovider -q --ignore=tests/test_app.py tests android/wheels/android_smoke.py"

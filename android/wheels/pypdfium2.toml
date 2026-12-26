@@ -1,0 +1,11 @@
+# cibuildwheel settings for building pypdfium2 for the x86_64 emulator.
+# PyPI has pypdfium2 Android wheels for phones (arm64) only; its source
+# release fetches the matching prebuilt PDFium for Android x86_64.
+[tool.cibuildwheel]
+build = "cp313-*"
+build-frontend = "build"
+build-verbosity = 1
+environment = { PDFIUM_PLATFORM = "android_x64" }
+test-requires = ["pytest"]
+test-command = "python -m pytest -p no:cacheprovider -q -s android/wheels/android_smoke.py -k pypdfium2"
+test-sources = ["android/wheels/android_smoke.py"]

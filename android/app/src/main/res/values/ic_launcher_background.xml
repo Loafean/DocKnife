@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by android/make_launcher_icon.py from docknife/ui/app_icon.py. Don't edit by hand. -->
+<resources>
+    <color name="ic_launcher_background">#F2FBFA</color>
+</resources>

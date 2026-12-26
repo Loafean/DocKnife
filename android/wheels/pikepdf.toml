@@ -1,0 +1,11 @@
+# cibuildwheel settings for building pikepdf for Android, against a static
+# qpdf built by build-native-deps.sh.
+[tool.cibuildwheel]
+build = "cp313-*"
+build-frontend = "build"
+build-verbosity = 1
+before-build = "bash android/wheels/build-native-deps.sh"
+environment = { PIP_FIND_LINKS = "/tmp/dk-wheels", ZW_DEPS = "/tmp/dk-deps", QPDF_SOURCE_TREE = "/tmp/dk-deps", QPDF_BUILD_LIBDIR = "/tmp/dk-deps/lib", CMAKE_ARGS = "-DCMAKE_CXX_STANDARD_LIBRARIES=-lz" }
+test-requires = ["pytest"]
+test-command = "python -m pytest -p no:cacheprovider -q -s android/wheels/android_smoke.py -k pikepdf"
+test-sources = ["android/wheels/android_smoke.py"]

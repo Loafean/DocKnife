@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docknife"
+description = "Redact and arrange PDFs"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dynamic = ["version"]
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    # 2.0 to 2.2 shift the text behind a removed word (first letter of its width is lost).
+    "PyMuPDF>=1.26,<2",
+    "pikepdf>=9",
+    "Pillow>=10",
+    "platformdirs>=4",
+    "pypdfium2>=5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "numpy", "reportlab", "pyinstaller"]
+
+[project.gui-scripts]
+docknife = "docknife.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "docknife.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["docknife*"]
+
+[tool.setuptools.package-data]
+docknife = ["tessdata/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120

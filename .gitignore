@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+
+# Signing keys never go in the repo (see android/make_release_key.py).
+*.p12
+*.jks
+*.keystore
