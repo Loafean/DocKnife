@@ -35,10 +35,14 @@ data class RuleRow(
     val title: String,
     val text: String,
     val preset: Boolean,
+    /** Id of the group it is in, or "". */
+    val group: String,
     val enabled: Boolean,
     val found: Int,
     val options: Map<String, Boolean>,
 )
+
+data class GroupRow(val id: String, val name: String, val enabled: Boolean, val collapsed: Boolean)
 
 data class EngineState(
     val pages: List<Page> = emptyList(),
@@ -46,7 +50,9 @@ data class EngineState(
     val redo: String? = null,
     val modified: Boolean = false,
     val clipboard: Int = 0,
+    /** Without a group first, then group by group. */
     val rules: List<RuleRow> = emptyList(),
+    val groups: List<GroupRow> = emptyList(),
     val complete: Boolean = true,
     val places: Int = 0,
     val placesPages: Int = 0,
@@ -62,6 +68,7 @@ data class EngineState(
         fun from(o: JSONObject): EngineState {
             val pages = o.getJSONArray("pages")
             val rules = o.getJSONArray("rules")
+            val groups = o.getJSONArray("groups")
             return EngineState(
                 pages = List(pages.length()) {
                     val p = pages.getJSONObject(it)
@@ -89,10 +96,15 @@ data class EngineState(
                         title = r.getString("title"),
                         text = r.getString("text"),
                         preset = r.getBoolean("preset"),
+                        group = r.getString("group"),
                         enabled = r.getBoolean("enabled"),
                         found = r.getInt("found"),
                         options = RULE_OPTION_NAMES.associateWith { name -> r.getBoolean(name) },
                     )
+                },
+                groups = List(groups.length()) {
+                    val g = groups.getJSONObject(it)
+                    GroupRow(g.getString("id"), g.getString("name"), g.getBoolean("enabled"), g.getBoolean("collapsed"))
                 },
                 complete = o.getBoolean("complete"),
                 places = o.getInt("places"),

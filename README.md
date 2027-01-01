@@ -3,7 +3,7 @@
 **Redact and arrange PDFs.** An app for Windows and Android that deletes text from PDFs for real, and puts their pages in order.
 
 - **Arrange:** merge PDFs and images, drag pages into order, rotate, crop, duplicate, delete, insert blank pages, undo everything, export all pages, a selection or one file per page.
-- **Redact:** list the text that must go: names, numbers, or patterns such as e-mail addresses and IBANs. The list is remembered. Every file you open shows straight away what will be removed. You can also draw boxes by hand.
+- **Redact:** list the text that must go: names, numbers, or patterns such as e-mail addresses and IBANs. The list is remembered, and can be split into groups that you switch on or off as one, such as "Family" or the name of a client. Every file you open shows straight away what will be removed. You can also draw boxes by hand.
 - **Check:** text is deleted from the file, not covered. The result is then searched again with two different PDF engines, and is only written if neither finds anything.
 
 Everything runs on your own computer. Nothing is uploaded.
@@ -44,7 +44,7 @@ A redacted file loses its fillable form fields, accessibility tags, digital sign
 
 ## Your rules are stored unencrypted
 
-They are kept in `settings.json`: on Windows in `%APPDATA%\DocKnife`, on Linux in `~/.config/DocKnife`, on macOS in `~/Library/Application Support/DocKnife`. That file lists exactly what you want to keep private. For anything too sensitive, untick "Remember after closing the app".
+They are kept in `settings.json`: on Windows in `%APPDATA%\DocKnife`, on Linux in `~/.config/DocKnife`, on macOS in `~/Library/Application Support/DocKnife`. That file lists exactly what you want to keep private, the names of your groups included. For anything too sensitive, untick "Remember after closing the app".
 
 ## Development
 

@@ -1,6 +1,7 @@
 package app.breadknife
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -94,6 +97,8 @@ fun Dialogs(model: MainViewModel, dialog: Dialog) {
                 dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             )
         }
+
+        is Dialog.Group -> GroupDialog(model, dialog.group, close)
 
         is Dialog.Exported -> {
             AlertDialog(
@@ -249,5 +254,52 @@ fun BusyDialog(busy: Busy) {
                 TextButton(onClick = { listener.cancelled = true }) { Text("Cancel") }
             }
         },
+    )
+}
+
+/** Name a group and tick which texts are in it. */
+@Composable
+private fun GroupDialog(model: MainViewModel, group: GroupRow?, close: () -> Unit) {
+    val state = model.state
+    var name by remember { mutableStateOf(group?.name ?: "") }
+    var chosen by remember { mutableStateOf(state.rules.filter { group != null && it.group == group.id }.map { it.id }.toSet()) }
+    val taken = state.groups.any { it.id != group?.id && it.name.equals(name.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (group == null) "New group" else "Change group") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name of the group") },
+                    singleLine = true,
+                    isError = taken,
+                    supportingText = if (taken) ({ Text("There is already a group with that name.") }) else null,
+                )
+                if (state.rules.isNotEmpty()) {
+                    Text("Texts in this group", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
+                }
+                for (rule in state.rules) {
+                    val toggle = { chosen = if (rule.id in chosen) chosen - rule.id else chosen + rule.id }
+                    Row(Modifier.fillMaxWidth().clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = rule.id in chosen, onCheckedChange = { toggle() })
+                        Column {
+                            Text(rule.title, maxLines = 2)
+                            state.groups.find { it.id == rule.group && it.id != group?.id }?.let {
+                                Text("Now in ${it.name}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                if (group != null) {
+                    TextButton(onClick = { model.removeGroup(group.id) }) { Text("Remove group, keep its texts") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { model.saveGroup(group?.id ?: "", name, chosen) }, enabled = name.isNotBlank() && !taken) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
 }

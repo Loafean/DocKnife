@@ -63,6 +63,7 @@ class Rule:
     enabled: bool = True
     remember: bool = True
     label: str = ""  # shown instead of the text, for ready-made patterns
+    group: str = ""  # id of the RuleGroup it is in, or "" for none
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def to_dict(self) -> dict:
@@ -118,6 +119,27 @@ class Rule:
             parts.append(_char(c))
             previous_space = False
         return "".join(parts)
+
+
+@dataclass
+class RuleGroup:
+    """A named set of rules that is switched on and off as one. Each rule keeps its own switch."""
+
+    name: str
+    enabled: bool = True
+    collapsed: bool = False
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> RuleGroup:
+        name, group_id = data.get("name"), data.get("id")
+        if not isinstance(name, str) or not name.strip() or not isinstance(group_id, str) or not group_id:
+            raise RuleError("group has no name or id")
+        # Anything but a clear "off" counts as on: when in doubt, redact.
+        return cls(name, data.get("enabled") is not False, data.get("collapsed") is True, group_id)
 
 
 def _char(c: str) -> str:
