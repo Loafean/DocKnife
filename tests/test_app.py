@@ -19,7 +19,7 @@ from test_redaction import picture
 from docknife.rules import PRESETS
 from docknife.settings import Settings
 from docknife.ui import main_window as mw
-from docknife.ui.grid import PAGES_MIME
+from docknife.ui.grid import PAGES_MIME, origin_text
 from docknife.ui.viewer import PageViewer
 
 
@@ -112,6 +112,27 @@ def test_rules_survive_a_restart(app, tmp_path, said):
     assert second.panel.list.topLevelItem(1).text(0) == "IBAN"
     assert "only today" not in path.read_text()
     second.close()
+
+
+def test_each_page_shows_its_number_in_its_own_file(window, tmp_path):
+    w = window
+    long = "statement of account for the whole year.pdf"
+    w.open_files([three(tmp_path), three(tmp_path, long)])
+    w.workspace.move({w.workspace.items[2].uid}, 0)
+    w.workspace.insert_blank(6)
+    metrics = w.grid.fontMetrics()
+
+    def shown(width):
+        return [origin_text(item, w.workspace.sources, metrics, width) for item in w.workspace.items]
+
+    wide = shown(2000)
+    assert wide[:3] == ["three.pdf · 3/3", "three.pdf · 1/3", "three.pdf · 2/3"]
+    assert wide[3] == f"{long} · 1/3" and wide[6] == ""
+    # The long name gives way, the number stays.
+    tight = shown(118)
+    assert tight[3].endswith(" · 1/3") and "…" in tight[3]
+    assert all(metrics.horizontalAdvance(line) <= 118 for line in tight)
+    assert shown(metrics.horizontalAdvance("1/3") + 2)[3] == "1/3"
 
 
 def test_damaged_settings_are_kept_aside(tmp_path):
