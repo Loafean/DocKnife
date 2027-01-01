@@ -1,6 +1,7 @@
 """The engine as both apps see it: docknife.api, used without any UI toolkit."""
 
 import ast
+import json
 from pathlib import Path
 
 import pymupdf
@@ -149,6 +150,87 @@ def test_adding_rules_like_both_apps_do(tmp_path):
     iban = api.add_preset_rule(settings, "IBAN")
     assert iban.regex and iban.match_case and iban.label == "IBAN"
     assert api.add_preset_rule(settings, "IBAN") is iban and len(settings.rules) == 2
-    assert api.rule_problem(settings.rules) == ""
+    assert api.rule_problem(settings) == ""
     settings.rules.append(Rule("(", regex=True))
-    assert api.rule_problem(settings.rules).startswith("“(” can't be used")
+    assert api.rule_problem(settings).startswith("“(” can't be used")
+
+
+def test_groups_switch_their_rules_together(tmp_path):
+    session, _ = session_with(tmp_path, "Jan SECRET here")
+    settings = session.settings
+    family, work = api.add_group(settings, " Family "), api.add_group(settings, "Work")
+    assert family.name == "Family" and api.add_group(settings, "family") is None and api.add_group(settings, " ") is None
+    jan = api.add_typed_rule(settings, "Jan", family.id)
+    piet = api.add_typed_rule(settings, "Piet", family.id)
+    secret = api.add_typed_rule(settings, "secret")
+    piet.enabled = False
+    assert api.rule_sections(settings) == [(None, [secret]), (family, [jan, piet]), (work, [])]
+
+    session.update_rules()
+    scan_all(session)
+    assert session.marks().counts == {jan.id: 1, secret.id: 1}
+    family.enabled = False
+    session.update_rules()
+    scan_all(session)
+    assert session.marks().counts == {secret.id: 1}
+    data, _ = session.build(session.workspace.items, session.redaction(session.workspace.items))
+    with pymupdf.open(stream=data) as doc:
+        assert "Jan" in doc[0].get_text() and "SECRET" not in doc[0].get_text()
+    family.enabled = True  # each rule's own switch was kept
+    assert settings.active_rules() == [jan, secret]
+
+    # A broken rule only counts while its group is on.
+    broken = Rule("(", regex=True, group=work.id)
+    settings.rules.append(broken)
+    assert api.rule_problem(settings)
+    work.enabled = False
+    assert api.rule_problem(settings) == ""
+    session.update_rules()
+    assert session.rules_ok
+
+
+def test_changing_groups(tmp_path):
+    settings = Settings(tmp_path / "s.json")
+    family, work = api.add_group(settings, "Family"), api.add_group(settings, "Work")
+    jan, piet = api.add_typed_rule(settings, "Jan", family.id), api.add_typed_rule(settings, "Piet", family.id)
+    assert not api.rename_group(settings, work.id, "FAMILY") and api.rename_group(settings, family.id, "family")
+    assert api.add_typed_rule(settings, "Anna", "no such group").group == ""
+
+    # Asking for a text again puts it in force, even from a group that is off.
+    piet.enabled = family.enabled = False
+    assert api.add_typed_rule(settings, "Jan", work.id) is jan and jan.group == family.id and family.enabled
+    assert settings.active_rules()[0] is jan and not piet.enabled
+
+    api.move_rules(settings, {jan.id}, work.id)
+    assert jan.group == work.id
+    # Removing a group changes nothing about what is redacted.
+    work.enabled = False
+    before = settings.active_rules()
+    api.remove_group(settings, work.id)
+    assert jan in settings.rules and jan.group == "" and settings.active_rules() == before
+    assert settings.groups == [family]
+
+
+def test_groups_are_saved_and_older_files_still_load(tmp_path):
+    path = tmp_path / "s.json"
+    old = {"text": "Jan", "regex": False, "match_case": True, "whole_word": False, "ignore_spacing": False,
+           "enabled": True, "remember": True, "label": "", "id": "1"}  # fmt: skip
+    path.write_text(json.dumps({"version": 1, "rules": [old], "redact": True}))
+    settings = Settings.load(path)
+    assert not settings.problem and settings.groups == []
+    assert settings.active_rules() == [Rule("Jan", match_case=True, id="1")]
+
+    group = api.add_group(settings, "Family")
+    group.enabled, group.collapsed = False, True
+    api.move_rules(settings, {"1"}, group.id)
+    settings.save()
+    again = Settings.load(path)
+    assert again.groups == [group] and again.rules == settings.rules and again.active_rules() == []
+
+    # Damaged groups never cost a rule, nor switch one off.
+    data = json.loads(path.read_text())
+    for groups in (None, 5, [None, {"name": "x"}, {"id": group.id, "name": " "}]):
+        path.write_text(json.dumps({**data, "groups": groups}))
+        assert [(r.text, r.group) for r in Settings.load(path).active_rules()] == [("Jan", "")]
+    path.write_text(json.dumps({**data, "groups": [{"id": group.id, "name": "Family", "enabled": "?"}]}))
+    assert len(Settings.load(path).active_rules()) == 1

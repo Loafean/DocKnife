@@ -76,6 +76,19 @@ def tap(pattern: str) -> None:
     adb("shell", "input", "tap", str(x), str(y))
 
 
+def tick(label: str) -> None:
+    """Tap the tick box on the same line as a text."""
+    _, wanted = wait_for(label)
+    xml = adb("shell", "cat", "/sdcard/ui.xml")
+    boxes = []
+    for node in ET.fromstring(xml[xml.find("<?xml") :]).iter("node"):
+        if node.get("checkable") == "true":
+            x0, y0, x1, y1 = (int(n) for n in re.findall(r"\d+", node.get("bounds", "")))
+            boxes.append((abs((y0 + y1) // 2 - wanted), (x0 + x1) // 2, (y0 + y1) // 2))
+    _, x, y = min(boxes)
+    adb("shell", "input", "tap", str(x), str(y))
+
+
 def main() -> None:
     pdf = sys.argv[1]
     adb("logcat", "-c")
@@ -102,6 +115,28 @@ def main() -> None:
 
     adb("shell", "input", "keyevent", "4")  # Back closes the keyboard
     time.sleep(1)
+
+    # Put the rule in a new group and switch that off and on.
+    tap(r"^New group$")
+    tap(r"^Name of the group$")
+    adb("shell", "input", "text", "Family")
+    time.sleep(1)
+    tap(r"^SECRET$")
+    time.sleep(1)
+    shot("3b-new-group")
+    tap(r"^Save$")
+    wait_for(r"^Add to: Family$")
+    time.sleep(1)  # the keyboard goes away
+    x, y = wait_for(r"^IBAN$")
+    adb("shell", "input", "swipe", str(x), str(y), str(x), "0", "400")  # the list is below the small screen's edge
+    wait_for(r"^1 text · Found 1$")
+    shot("3c-group")
+    tick(r"^Family$")
+    wait_for(r"^Off with its group$")
+    shot("3d-group-off")
+    tick(r"^Family$")
+    wait_for(r"^1 text · Found 1$")
+
     tap(r"^\d+ pages?$")  # the Pages tab, back to the grid
     time.sleep(2)
     shot("4-pages-marked")

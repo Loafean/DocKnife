@@ -90,3 +90,25 @@ def test_broken_rule_blocks_export(tmp_path):
     assert json.loads(bridge.prepare_export("[]"))["status"] == "rule"
     with pytest.raises(ValueError):
         bridge.set_rule(rule, "text", True)
+
+
+def test_groups(tmp_path):
+    bridge = Bridge(str(tmp_path / "files"))
+    jan, piet = bridge.add_rule("Jan"), bridge.add_rule("Piet")
+    group = bridge.save_group("", "Family", json.dumps([jan]))
+    assert group and bridge.save_group("", "family", "[]") == ""
+    anna = bridge.add_rule("Anna", group)
+    state = json.loads(bridge.state())
+    assert state["groups"] == [{"id": group, "name": "Family", "enabled": True, "collapsed": False}]
+    assert [(r["id"], r["group"]) for r in state["rules"]] == [(piet, ""), (jan, group), (anna, group)]
+
+    assert bridge.save_group(group, "Relatives", json.dumps([piet, anna])) == group
+    bridge.move_rule(anna, "")
+    bridge.set_group(group, "enabled", False)
+    again = json.loads(Bridge(str(tmp_path / "files")).state())
+    assert again["groups"][0]["name"] == "Relatives" and not again["groups"][0]["enabled"]
+    assert {r["text"]: r["group"] for r in again["rules"]} == {"Jan": "", "Anna": "", "Piet": group}
+    with pytest.raises(ValueError):
+        bridge.set_group(group, "name", True)
+    bridge.remove_group(group)
+    assert json.loads(bridge.state())["groups"] == [] and len(json.loads(bridge.state())["rules"]) == 3

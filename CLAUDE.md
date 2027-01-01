@@ -11,7 +11,7 @@ Background for anyone (person or AI assistant) picking up work on DocKnife. READ
 
 ## Status: version 0.3.0
 
-- Done: arranging, rules (saved in the user's config folder as `settings.json`), live match preview, hand-drawn boxes, OCR for scans, redacted and plain export, single-page export, the icon, a Windows build made with PyInstaller.
+- Done: arranging, rules (saved in the user's config folder as `settings.json`), groups of rules that switch on and off as one, live match preview, hand-drawn boxes, OCR for scans, redacted and plain export, single-page export, the icon, a Windows build made with PyInstaller.
 - 125 tests pass on Linux; 105 of them were also run natively on Windows 11 (Python 3.13, PyMuPDF 1.28.2). The engine tests also pass on an Android emulator in CI.
 - Android app in `android/` (see its README): same engine through Chaquopy, Kotlin/Compose interface, updates itself from GitHub releases.
 - Not yet tried by hand on real-world PDFs (scanner-app scans, Word exports, bank statements).
@@ -27,7 +27,7 @@ Background for anyone (person or AI assistant) picking up work on DocKnife. READ
 
 | File | Does |
 | --- | --- |
-| `docknife/rules.py` | Rule dataclass, presets (e-mail, IBAN, Dutch phone, postcode, BSN), compiling to regex: dash/quote families, hyphenated line breaks, "ignore spacing", plain letters also match accented ones |
+| `docknife/rules.py` | Rule and RuleGroup dataclasses, presets (e-mail, IBAN, Dutch phone, postcode, BSN), compiling to regex: dash/quote families, hyphenated line breaks, "ignore spacing", plain letters also match accented ones |
 | `docknife/textmap.py` | Reads a page as glyphs with positions; several readings (stored order, visual order, with and without ActualText); loose TeX accents attached to their letter; finds hits and builds thin "core" strips for removal |
 | `docknife/second_reader.py` | The same search with PDFium (pypdfium2), used when finding and when verifying |
 | `docknife/source.py` | Opens PDFs and images; drops encryption, hidden OCG layers, rotation and crop into "base space"; imports unapplied Redact annotations as boxes; caches hits; judges pages as text, pictures, scan or garbled; OCR |
@@ -57,6 +57,7 @@ Coordinates everywhere are "base space": points from the top-left of the unrotat
 - `QPen(..., cap=...)` as a keyword crashes inside paint events, and Qt swallows the error. A test fixture turns such errors into failures.
 - Tesseract on Windows can't open a tessdata path with accents (`C:\Users\José`). OCR changes directory first.
 - The OCR text layer of a scan is often a few points off. `ink.py` exists because of that.
+- A rule is in force when it is on and its group is not off. Always go through `Settings.active_rules()`; `rule.enabled` alone says too little. When in doubt (unknown group, damaged setting) a rule counts as on, because redacting too little is the worse mistake. Older versions ignore groups, so they redact more, not less.
 - Delete and Ctrl+V are widget-scoped shortcuts, so typing in the rule field doesn't delete pages.
 - Starting the app for a test uses the real `settings.json` and saves it on close. Point it at a separate settings file when testing on a machine where the app is in real use.
 

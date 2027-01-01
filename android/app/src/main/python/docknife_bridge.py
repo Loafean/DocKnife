@@ -74,12 +74,15 @@ class Bridge:
                 "title": r.label or r.text,
                 "text": r.text,
                 "preset": bool(r.label),
+                "group": r.group,
                 "enabled": r.enabled,
                 "found": marks.counts.get(r.id, 0),
                 **{name: getattr(r, name) for name, _ in api.RULE_OPTIONS},
             }
-            for r in self.settings.rules
+            for _, members in api.rule_sections(self.settings)
+            for r in members
         ]
+        groups = [{"id": g.id, "name": g.name, "enabled": g.enabled, "collapsed": g.collapsed} for g in self.settings.groups]
         places, on_pages = marks.found
         return json.dumps(
             {
@@ -89,12 +92,13 @@ class Bridge:
                 "modified": ws.modified,
                 "clipboard": len(self.clipboard),
                 "rules": rules,
+                "groups": groups,
                 "complete": marks.complete,
                 "places": places,
                 "placesPages": on_pages,
                 "warning": marks.warning,
                 "offerOcr": marks.offer_ocr,
-                "ruleProblem": api.rule_problem(self.settings.rules),
+                "ruleProblem": api.rule_problem(self.settings),
                 "redact": self.settings.redact,
                 "flatten": self.settings.flatten,
                 "something": marks.something,
@@ -207,13 +211,13 @@ class Bridge:
 
     # --- rules ---
 
-    def add_rule(self, text: str) -> str:
-        rule = api.add_typed_rule(self.settings, text)
+    def add_rule(self, text: str, group: str = "") -> str:
+        rule = api.add_typed_rule(self.settings, text, group)
         self._rules_changed()
         return rule.id if rule else ""
 
-    def add_preset(self, name: str) -> str:
-        rule = api.add_preset_rule(self.settings, name)
+    def add_preset(self, name: str, group: str = "") -> str:
+        rule = api.add_preset_rule(self.settings, name, group)
         self._rules_changed()
         return rule.id
 
@@ -232,6 +236,38 @@ class Bridge:
         if text.strip() and not rule.label:
             rule.text = text
             self._rules_changed()
+
+    def save_group(self, group_id: str, name: str, rule_ids: str) -> str:
+        """Make a group (id "") or change one: its name, and exactly which rules are in it.
+
+        Returns its id, or "" when the name is empty or taken; nothing changes then.
+        """
+        if not group_id:
+            group = api.add_group(self.settings, name)
+            if group is None:
+                return ""
+            group_id = group.id
+        elif not api.rename_group(self.settings, group_id, name):
+            return ""
+        chosen = set(json.loads(rule_ids))
+        api.move_rules(self.settings, {r.id for r in self.settings.rules if r.group == group_id} - chosen, "")
+        api.move_rules(self.settings, chosen, group_id)
+        self._rules_changed()
+        return group_id
+
+    def set_group(self, group_id: str, name: str, value: bool) -> None:
+        if name not in {"enabled", "collapsed"}:
+            raise ValueError(name)
+        setattr(self.settings.group(group_id), name, value)
+        self._rules_changed()
+
+    def move_rule(self, rule_id: str, group_id: str) -> None:
+        api.move_rules(self.settings, {rule_id}, group_id)
+        self._rules_changed()
+
+    def remove_group(self, group_id: str) -> None:
+        api.remove_group(self.settings, group_id)
+        self._rules_changed()
 
     def set_redact(self, on: bool) -> None:
         self.settings.redact = on

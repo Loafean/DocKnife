@@ -80,11 +80,19 @@ class Engine(private val context: Context) {
     suspend fun setCrop(uids: Collection<Int>, margins: List<Float>) =
         run("set_crop", uids(uids), JSONArray(margins.map { it.toDouble() }).toString())
 
-    suspend fun addRule(text: String): String = call { it.callAttr("add_rule", text).toString() }
-    suspend fun addPreset(name: String): String = call { it.callAttr("add_preset", name).toString() }
+    suspend fun addRule(text: String, group: String): String = call { it.callAttr("add_rule", text, group).toString() }
+    suspend fun addPreset(name: String, group: String): String = call { it.callAttr("add_preset", name, group).toString() }
     suspend fun removeRule(id: String) = run("remove_rule", id)
     suspend fun setRule(id: String, option: String, on: Boolean) = run("set_rule", id, option, on)
     suspend fun setRuleText(id: String, text: String) = run("set_rule_text", id, text)
+
+    /** Makes a group (id "") or changes one. Returns its id, or "" when the name is empty or taken. */
+    suspend fun saveGroup(id: String, name: String, rules: Collection<String>): String =
+        call { it.callAttr("save_group", id, name, JSONArray(rules.toList()).toString()).toString() }
+    suspend fun setGroup(id: String, option: String, on: Boolean) = run("set_group", id, option, on)
+    suspend fun moveRule(id: String, group: String) = run("move_rule", id, group)
+    suspend fun removeGroup(id: String) = run("remove_group", id)
+
     suspend fun setRedact(on: Boolean) = run("set_redact", on)
     suspend fun setFlatten(on: Boolean) = run("set_flatten", on)
 

@@ -36,6 +36,8 @@ sealed interface Dialog {
     ) : Dialog
     data class Crop(val uids: Set<Int>, val margins: List<Float>) : Dialog
     data class RuleText(val rule: RuleRow) : Dialog
+    /** Make a group (null) or change one. */
+    data class Group(val group: GroupRow?) : Dialog
     data class Exported(val name: String, val title: String, val summary: String, val uri: Uri?) : Dialog
     data object About : Dialog
     data class Update(val release: Updater.Release) : Dialog
@@ -280,11 +282,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- rules ---
 
-    fun addRule(text: String) = act { engine.addRule(text) }
-    fun addPreset(name: String) = act { engine.addPreset(name) }
+    /** Id of the group new texts go in, or "". The engine ignores a group that is gone. */
+    var addTo by mutableStateOf("")
+
+    fun addRule(text: String) = act { engine.addRule(text, addTo) }
+    fun addPreset(name: String) = act { engine.addPreset(name, addTo) }
     fun removeRule(id: String) = act { engine.removeRule(id) }
     fun setRule(id: String, option: String, on: Boolean) = act { engine.setRule(id, option, on) }
     fun setRuleText(id: String, text: String) = act { dialog = null; engine.setRuleText(id, text) }
+    fun moveRule(id: String, group: String) = act { engine.moveRule(id, group) }
+    fun setGroup(id: String, option: String, on: Boolean) = act { engine.setGroup(id, option, on) }
+    fun removeGroup(id: String) = act { dialog = null; engine.removeGroup(id) }
+    fun saveGroup(id: String, name: String, rules: Collection<String>) = act {
+        dialog = null
+        val saved = engine.saveGroup(id, name, rules)
+        if (id.isEmpty() && saved.isNotEmpty()) addTo = saved // a new group is usually filled next
+    }
     fun setRedact(on: Boolean) = act { engine.setRedact(on) }
     fun setFlatten(on: Boolean) = act { engine.setFlatten(on) }
 

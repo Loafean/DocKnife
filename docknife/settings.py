@@ -11,7 +11,7 @@ from pathlib import Path
 import platformdirs
 
 from . import APP_NAME
-from .rules import Rule, RuleError
+from .rules import Rule, RuleError, RuleGroup
 
 
 def default_path() -> Path:
@@ -25,6 +25,7 @@ def default_path() -> Path:
 class Settings:
     path: Path
     rules: list[Rule] = field(default_factory=list)
+    groups: list[RuleGroup] = field(default_factory=list)
     redact: bool = True
     flatten: bool = False
     thumb_size: int = 190
@@ -61,14 +62,34 @@ class Settings:
                 skipped += 1
         if skipped:
             settings.problem = f"{skipped} saved rule(s) could not be read and were left out."
+        groups = data.get("groups")  # missing in files saved before there were groups
+        for entry in groups if isinstance(groups, list) else []:
+            try:
+                group = RuleGroup.from_dict(entry)
+            except (RuleError, AttributeError):
+                continue
+            if settings.group(group.id) is None:
+                settings.groups.append(group)
+        for rule in settings.rules:
+            if settings.group(rule.group) is None:  # its group is gone: keep the rule, without a group
+                rule.group = ""
         for name in ("redact", "flatten", "thumb_size", "last_folder", "window", "splitter"):
             if isinstance(data.get(name), type(getattr(settings, name))):
                 setattr(settings, name, data[name])
         return settings
 
+    def group(self, group_id: str) -> RuleGroup | None:
+        return next((g for g in self.groups if g.id == group_id), None)
+
+    def active_rules(self) -> list[Rule]:
+        """The rules in force: switched on, and not in a group that is switched off."""
+        off = {g.id for g in self.groups if not g.enabled}
+        return [rule for rule in self.rules if rule.enabled and rule.group not in off]
+
     def save(self) -> None:
         data = {
             "version": 1,
+            "groups": [group.to_dict() for group in self.groups],
             "rules": [rule.to_dict() for rule in self.rules if rule.remember],
             "redact": self.redact,
             "flatten": self.flatten,

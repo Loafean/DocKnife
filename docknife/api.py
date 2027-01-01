@@ -21,7 +21,7 @@ from pathlib import Path
 import pymupdf
 
 from .export import Cancelled, PageItem, Redaction, Report, build, write_file
-from .rules import PRESET_GROUPS, PRESETS, CompiledRule, Rule, RuleError, compile_rules, rules_key
+from .rules import PRESET_GROUPS, PRESETS, CompiledRule, Rule, RuleError, RuleGroup, compile_rules, rules_key
 from .settings import Settings
 from .source import Source, open_source
 from .textmap import Box, Hit
@@ -31,6 +31,7 @@ __all__ = [  # noqa: RUF022 (grouped by topic)
     "Cancelled", "Marks", "Session", "Matrix", "base_to_view", "view_size", "map_box", "invert",
     "render_png", "describe", "count_text", "pages_text", "find_tessdata", "same_file",
     "PRESETS", "PRESET_GROUPS", "RULE_OPTIONS", "origin_label", "add_typed_rule", "add_preset_rule", "rule_problem",
+    "rule_sections", "group_name_free", "add_group", "rename_group", "remove_group", "move_rules",
 ]  # fmt: skip
 
 Progress = Callable[[int, int, str], None]
@@ -190,38 +191,99 @@ RULE_OPTIONS = (
 CASED_PRESETS = {"IBAN", "Dutch postcode"}
 
 
-def add_typed_rule(settings: Settings, text: str) -> Rule | None:
-    """Add a rule for typed text, or switch on the same rule if it is already there."""
+def _switch_on(settings: Settings, rule: Rule) -> None:
+    """Put a rule in force. Its group goes on too: text someone just asked to remove must not stay in the file."""
+    rule.enabled = True
+    group = settings.group(rule.group)
+    if group:
+        group.enabled = True
+        group.collapsed = False
+
+
+def add_typed_rule(settings: Settings, text: str, group: str = "") -> Rule | None:
+    """Add a rule for typed text, or switch on the same rule (in whatever group) if it is already there."""
     text = text.strip()
     if not text:
         return None
     rule = next((r for r in settings.rules if r.text == text and not r.regex), None)
     if rule is None:
-        rule = Rule(text)
+        rule = Rule(text, group=group if settings.group(group) else "")
         settings.rules.append(rule)
-    rule.enabled = True
+    _switch_on(settings, rule)
     return rule
 
 
-def add_preset_rule(settings: Settings, name: str) -> Rule:
+def add_preset_rule(settings: Settings, name: str, group: str = "") -> Rule:
     """Add one of the ready-made patterns in PRESETS, or switch it on."""
     rule = next((r for r in settings.rules if r.text == PRESETS[name]), None)
     if rule is None:
         rule = Rule(PRESETS[name], regex=True, match_case=name in CASED_PRESETS, label=name)
+        rule.group = group if settings.group(group) else ""
         settings.rules.append(rule)
-    rule.enabled = True
+    _switch_on(settings, rule)
     return rule
 
 
-def rule_problem(rules: list[Rule]) -> str:
-    """Why the first switched-on rule that can't be used can't be used, or ""."""
-    for rule in rules:
-        if rule.enabled:
-            try:
-                rule.compile()
-            except RuleError as exc:
-                return f"“{rule.label or rule.text}” can't be used: {exc}"
+def rule_problem(settings: Settings) -> str:
+    """Why the first rule in force that can't be used can't be used, or ""."""
+    for rule in settings.active_rules():
+        try:
+            rule.compile()
+        except RuleError as exc:
+            return f"“{rule.label or rule.text}” can't be used: {exc}"
     return ""
+
+
+# --- groups of rules ---
+
+
+def rule_sections(settings: Settings) -> list[tuple[RuleGroup | None, list[Rule]]]:
+    """The rules as both apps list them: first those without a group, then each group with its rules."""
+    return [(None, [r for r in settings.rules if not r.group])] + [
+        (group, [r for r in settings.rules if r.group == group.id]) for group in settings.groups
+    ]
+
+
+def group_name_free(settings: Settings, name: str, but: str = "") -> bool:
+    """Whether a group can get this name: not empty, and no other group (than the one with id `but`) has it."""
+    name = name.strip().casefold()
+    return bool(name) and all(g.name.casefold() != name or g.id == but for g in settings.groups)
+
+
+def add_group(settings: Settings, name: str) -> RuleGroup | None:
+    if not group_name_free(settings, name):
+        return None
+    group = RuleGroup(name.strip())
+    settings.groups.append(group)
+    return group
+
+
+def rename_group(settings: Settings, group_id: str, name: str) -> bool:
+    group = settings.group(group_id)
+    if group is None or not group_name_free(settings, name, but=group_id):
+        return False
+    group.name = name.strip()
+    return True
+
+
+def remove_group(settings: Settings, group_id: str) -> None:
+    """Drop a group but keep its rules, without a group. What gets redacted stays the same."""
+    group = settings.group(group_id)
+    if group is None:
+        return
+    for rule in settings.rules:
+        if rule.group == group_id:
+            rule.group = ""
+            rule.enabled = rule.enabled and group.enabled
+    settings.groups.remove(group)
+
+
+def move_rules(settings: Settings, rule_ids: set[str], group_id: str) -> None:
+    """Put rules in a group, or in none with ""."""
+    group_id = group_id if settings.group(group_id) else ""
+    for rule in settings.rules:
+        if rule.id in rule_ids:
+            rule.group = group_id
 
 
 # --- the session -----------------------------------------------------------
@@ -273,18 +335,18 @@ class Session:
     def update_rules(self) -> None:
         """Compile the rules in the settings. A broken rule is left out; the others still count."""
         try:
-            self.rules = compile_rules(self.settings.rules)
+            self.rules = compile_rules(self.settings.active_rules())
             self.rules_ok = True
         except RuleError:
             good = []
-            for rule in self.settings.rules:
+            for rule in self.settings.active_rules():
                 try:
                     good += compile_rules([rule])
                 except RuleError:
                     pass
             self.rules = good
             self.rules_ok = False
-        self.key = rules_key(self.settings.rules)
+        self.key = rules_key(self.settings.active_rules())
 
     # --- files in ---
 
@@ -406,7 +468,7 @@ class Session:
         """
         if not self.settings.redact:
             return None
-        rules = compile_rules(self.settings.rules)
+        rules = compile_rules(self.settings.active_rules())
         if not rules and not any(item.boxes for item in items):
             return None
         for item in items:

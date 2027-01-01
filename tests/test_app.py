@@ -274,6 +274,98 @@ def test_broken_rule_blocks_the_export(window, tmp_path, monkeypatch, said):
     assert not target.exists() and "Nothing was exported" in said[-1]
 
 
+def answer_name(monkeypatch, *names):
+    answers = iter(names)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(answers), True))
+
+
+def rows(w):
+    """The list of rules as shown: (text, group it is under, ticked, number found)."""
+    return [
+        (r.text(0), r.parent().text(0) if r.parent() else "", r.checkState(0) == Qt.CheckState.Checked, r.text(1))
+        for r in w.panel._rows()
+    ]
+
+
+def test_groups_in_the_panel(window, tmp_path, monkeypatch):
+    w, panel = window, window.panel
+    w.open_files([write(tmp_path / "a.pdf", make_pdf(text("Jan Piet Anna")))])
+    add_rule(w, "Anna")
+    assert not panel.target.isVisible() and not panel.group.isVisible()
+    answer_name(monkeypatch, "Family", "family", "Work")
+    panel._new_group()
+    assert panel.target.isVisible() and panel.target.currentText() == "Family" and panel.group_options.isVisible()
+    add_rule(w, "Jan")
+    add_rule(w, "Piet")
+    settle(w)
+    assert rows(w) == [
+        ("Anna", "", True, "1"), ("Family", "", True, "2"), ("Jan", "Family", True, "1"), ("Piet", "Family", True, "1"),
+    ]  # fmt: skip
+
+    # Off as one, with every rule's own tick kept.
+    family = panel.list.topLevelItem(1)
+    family.setCheckState(0, Qt.CheckState.Unchecked)
+    settle(w)
+    assert [r[2:] for r in rows(w)] == [(True, "1"), (False, ""), (True, ""), (True, "")]
+    assert [r.text for r in w.settings.active_rules()] == ["Anna"]
+    family.setCheckState(0, Qt.CheckState.Checked)
+    settle(w)
+
+    # A taken name ("family") is asked again.
+    panel._new_group()
+    assert [g.name for g in w.settings.groups] == ["Family", "Work"] and panel.target.currentText() == "Work"
+    family = panel.list.topLevelItem(1)
+    family.setText(0, "work")
+    assert family.text(0) == "Family"
+    family.setText(0, "Relatives")
+    assert panel.target.itemText(1) == "Relatives"
+
+    # Several at once: through the option below the list, and by dropping them.
+    family.child(0).setSelected(True)
+    family.child(1).setSelected(True)
+    panel.list.topLevelItem(2).setSelected(False)
+    assert panel.options.title() == "2 rules selected" and not panel.checks["regex"].isVisible()
+    panel.group.setCurrentIndex(0)
+    panel.group.activated.emit(0)
+    assert [r[1] for r in rows(w)] == [""] * 5 and len(panel._selected_rules()) == 2
+    work = panel.list.topLevelItem(4)
+    drop_event = QDropEvent(QPointF(panel.list.visualItemRect(work).center()), Qt.DropAction.MoveAction,
+                            panel.list.mimeData(panel.list.selectedItems()), Qt.MouseButton.LeftButton,
+                            Qt.KeyboardModifier.NoModifier)  # fmt: skip
+    monkeypatch.setattr(QDropEvent, "source", lambda self: panel.list)
+    panel.list.dropEvent(drop_event)
+    QTest.qWait(10)
+    assert [r[:2] for r in rows(w)] == [("Anna", ""), ("Relatives", ""), ("Work", ""), ("Jan", "Work"), ("Piet", "Work")]
+
+    # Removing the group keeps its rules; folding is remembered.
+    panel.list.topLevelItem(1).setExpanded(False)
+    panel.list.topLevelItem(2).setExpanded(False)
+    assert w.settings.groups[1].collapsed
+    panel._fill(w.settings.groups[1].id)
+    assert not panel.list.topLevelItem(2).isExpanded()
+    panel.list.setFocus()
+    QTest.keyClick(panel.list, Qt.Key.Key_Delete)
+    assert [r[:2] for r in rows(w)] == [("Anna", ""), ("Jan", ""), ("Piet", ""), ("Relatives", "")]
+
+
+def test_menu_of_the_rules(window, monkeypatch):
+    panel = window.panel
+    add_rule(window, "Jan")
+    add_rule(window, "Piet")
+    answer_name(monkeypatch, "R&D")
+    panel.list.selectAll()
+    move, remove = panel._menu().actions()
+    assert remove.text() == "Remove 2 rules"
+    move.menu().actions()[-1].trigger()
+    assert [r[:2] for r in rows(window)] == [("R&D", ""), ("Jan", "R&D"), ("Piet", "R&D")]
+    assert [a.text() for a in panel._menu().actions()] == ["Rename…", "Remove group"]
+    panel.list.clearSelection()
+    assert panel._menu() is None
+    panel._fill({r.id for r in window.settings.rules})
+    panel._menu().actions()[-1].trigger()
+    assert window.settings.rules == [] and len(window.settings.groups) == 1
+
+
 def test_scans_are_flagged_and_stop_the_export(window, tmp_path, monkeypatch, said):
     scan = make_pdf(b"q 400 0 0 400 0 0 cm /Im Do Q", resources=picture)
     window.open_files([write(tmp_path / "scan.pdf", scan)])
