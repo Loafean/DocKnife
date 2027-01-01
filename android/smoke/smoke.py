@@ -125,6 +125,10 @@ def main() -> None:
     time.sleep(1)
     shot("3b-new-group")
     tap(r"^Save$")
+    wait_for(r"^Add to: Family$")
+    time.sleep(1)  # the keyboard goes away
+    x, y = wait_for(r"^IBAN$")
+    adb("shell", "input", "swipe", str(x), str(y), str(x), "0", "400")  # the list is below the small screen's edge
     wait_for(r"^1 text · Found 1$")
     shot("3c-group")
     tick(r"^Family$")
