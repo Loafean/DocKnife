@@ -5,16 +5,28 @@ from __future__ import annotations
 from collections import OrderedDict
 
 from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtGui import QColor, QDrag, QFont, QFontMetrics, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
 
+from ..api import origin_label
 from ..export import PageItem
+from ..source import Source
 from ..workspace import Workspace
 from . import render
 
 PAGES_MIME = "application/x-docknife-pages"
 ACCENT = QColor("#c8322b")
 ItemRole = Qt.ItemDataRole.UserRole
+
+
+def origin_text(item: PageItem, sources: dict[int, Source], metrics: QFontMetrics, width: int) -> str:
+    """Where a page came from, such as “letter.pdf · 4/15”. Only the name is shortened to fit, never the number."""
+    name, number = origin_label(item, sources)
+    if not name:
+        return ""
+    tail = f" · {number}"
+    short = metrics.elidedText(name, Qt.TextElideMode.ElideMiddle, width - metrics.horizontalAdvance(tail))
+    return short + tail if short.strip("…") else number
 
 
 class PageModel(QAbstractListModel):
@@ -341,10 +353,8 @@ class _PageDelegate(QStyledItemDelegate):
             small = QFont(option.font)
             small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
             painter.setFont(small)
-            name = painter.fontMetrics().elidedText(
-                grid.workspace.sources[item.source].name, Qt.TextElideMode.ElideMiddle, int(foot.width())
-            )
-            painter.drawText(foot.translated(0, 16), Qt.AlignmentFlag.AlignCenter, name)
+            text = origin_text(item, grid.workspace.sources, painter.fontMetrics(), int(foot.width()))
+            painter.drawText(foot.translated(0, 16), Qt.AlignmentFlag.AlignCenter, text)
         painter.restore()
 
     @staticmethod

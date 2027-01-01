@@ -263,14 +263,23 @@ private fun PageCell(
         }
         Text(number.toString(), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
         // Where the page came from, quieter than its new number.
-        val origin = if (page.file.isNotEmpty()) "${page.file.substringBeforeLast('.')} · ${page.origin}" else page.origin
-        Text(
-            origin.ifEmpty { "blank" },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val style = MaterialTheme.typography.labelSmall
+        val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        Row {
+            if (page.file.isNotEmpty() && page.origin.isNotEmpty()) {
+                // A long name gives way, so the page number always stays readable.
+                Text(
+                    page.file.substringBeforeLast('.'),
+                    Modifier.weight(1f, fill = false),
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(" · ", style = style, color = color, maxLines = 1)
+            }
+            Text(page.origin.ifEmpty { "blank" }, style = style, color = color, maxLines = 1)
+        }
     }
 }
 
